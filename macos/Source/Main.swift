@@ -1,6 +1,8 @@
 import Cocoa
 import WebKit
 
+
+
 private let siteURL = URL(string: "https://bfit-pulse.atomicmacaron2.chatgpt.site/")!
 private let sourceURL = URL(string: "https://recreation.ucla.edu/facilities/bfit")!
 
