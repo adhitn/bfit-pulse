@@ -14,7 +14,8 @@ Clone `https://github.com/adhitn/bfit-pulse.git` and open the resulting `bfit-pu
 | Open/closed banner and hours list | `web/app/bfit-hours-panel.tsx` |
 | Hours fetch and browser clock | `web/app/use-bfit-hours.ts` |
 | Hours parsing, Pacific boundaries, count suppression | `web/lib/bfit-hours.ts` |
-| Reviewed hours and their citations | `web/data/bfit-hours-fall-2026.json` |
+| Reviewed hours and their citations | `web/data/winter-break-2026.json` |
+| Gym IDs, areas, sources, and filters | `web/lib/facilities.ts` |
 | Count normalization and source details | `web/lib/ucla-counts.ts` |
 | Server endpoints | `web/app/api/` |
 | Database schema and migrations | `web/db/`, `web/drizzle/` |

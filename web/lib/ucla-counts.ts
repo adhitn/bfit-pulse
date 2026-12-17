@@ -1,3 +1,4 @@
+import {FACILITIES,type FacilityKey} from './facilities.ts';
 export const UCLA_PAGE_URL = 'https://recreation.ucla.edu/facilities/bfit';
 // This is the public, browser-visible widget URL published by UCLA, not a private API credential.
 export const UCLA_WIDGET_URL = 'https://www.connect2mycloud.com/Widgets/Data/locationCount?facility=803&key=73829a91-48cb-4b7b-bd0b-8cf4134c04cd&type=bar';
@@ -8,7 +9,7 @@ export const CAMPUS_TIME_ZONE = 'America/Los_Angeles';
 
 export type OfficialZone = {
   id: number; name: string; count: number; capacity: number; percent: number;
-  isClosed: boolean; sourceTimestamp: string; updatedAt: number | null;
+  isClosed: boolean; sourceTimestamp: string; updatedAt: number | null; closureNote?:string;
 };
 export type OfficialSnapshot = {
   zones: OfficialZone[]; reportedCount: number; capacity: number; percent: number | null;
@@ -43,18 +44,18 @@ export function parseSourceTime(value: unknown): number | null {
   return result;
 }
 
-export function normalizeUclaCounts(data: unknown, fetchedAt = Date.now()): OfficialSnapshot {
+export function normalizeUclaCounts(data: unknown, fetchedAt = Date.now(), facility:FacilityKey='bfit'): OfficialSnapshot {
   if (!Array.isArray(data)) throw new Error('Unexpected counts response');
   const ids = new Set<number>();
   const zones: OfficialZone[] = [];
   for (const entry of data) {
-    if (!entry || typeof entry !== 'object' || entry.FacilityId !== 803) continue;
+    if (!entry || typeof entry !== 'object' || entry.FacilityId !== FACILITIES[facility].id) continue;
     const {LocationId:id,LocationName:name,LastCount:count,TotalCapacity:capacity,IsClosed:isClosed} = entry;
-    if (!Number.isInteger(id) || ids.has(id) || typeof name!=='string' || !name.trim() || !Number.isInteger(count) || count<0 || !Number.isInteger(capacity) || capacity<=0 || typeof isClosed!=='boolean') throw new Error('Incomplete BFit counts');
+    if (!Number.isInteger(id) || ids.has(id) || typeof name!=='string' || !name.trim() || !Number.isInteger(count) || count<0 || !Number.isInteger(capacity) || capacity<=0 || typeof isClosed!=='boolean') throw new Error('Incomplete '+FACILITIES[facility].name+' counts');
     ids.add(id);
     zones.push({id,name:name.slice(0,120),count,capacity,percent:Math.round(count/capacity*100),isClosed,sourceTimestamp:typeof entry.LastUpdatedDateAndTime==='string'?entry.LastUpdatedDateAndTime:'',updatedAt:parseSourceTime(entry.LastUpdatedDateAndTime)});
   }
-  if (!zones.length) throw new Error('No BFit zones in counts response');
+  if (!zones.length) throw new Error('No '+FACILITIES[facility].name+' zones in counts response');
   const open = zones.filter(z=>!z.isClosed);
   const reportedCount = open.reduce((sum,z)=>sum+z.count,0);
   const capacity = open.reduce((sum,z)=>sum+z.capacity,0);
@@ -64,4 +65,12 @@ export function normalizeUclaCounts(data: unknown, fetchedAt = Date.now()): Offi
 
 export function countsAreStale(snapshot: OfficialSnapshot, now = Date.now()) {
   return snapshot.oldestUpdatedAt===null || now-snapshot.oldestUpdatedAt>STALE_MS || snapshot.oldestUpdatedAt-now>5*60_000;
+}
+
+// Apply explicitly published area closures without mutating the provider snapshot.
+export function applyAreaClosures(snapshot:OfficialSnapshot|null,closures:Record<number,string>={}):OfficialSnapshot|null{
+ if(!snapshot)return null;
+ const zones=snapshot.zones.map(z=>closures[z.id]?{...z,isClosed:true,closureNote:closures[z.id]}:z);
+ const open=zones.filter(z=>!z.isClosed),reportedCount=open.reduce((sum,z)=>sum+z.count,0),capacity=open.reduce((sum,z)=>sum+z.capacity,0);
+ return {...snapshot,zones,reportedCount,capacity,percent:capacity?Math.round(reportedCount/capacity*100):null,allClosed:open.length===0};
 }

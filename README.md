@@ -1,6 +1,6 @@
 # BFit Pulse
 
-**Know before you go.** A dedicated web dashboard and Mac app for UCLA's Bruin Fitness Center (BFit).
+**Know before you go.** A dedicated web dashboard and Mac app for UCLA's Bruin Fitness Center (BFit) and John Wooden Center.
 
 [Live website](https://bfit-pulse.atomicmacaron2.chatgpt.site) · [Mac download](https://github.com/adhitn/bfit-pulse/raw/refs/heads/main/downloads/BFit-Pulse-Mac.dmg) · [Developer guide](web/README.md) · [UCLA pilot proposal](docs/UCLA-PILOT-PROPOSAL.md)
 
@@ -8,16 +8,18 @@
 
 ## Why I built it
 
-Students need a quick way to decide whether to head to the gym. UCLA already publishes BFit zone counts, but those figures sit inside a facility page and can be difficult to interpret at a glance. BFit Pulse puts the latest reported crowd levels, their update times, and the gym's opening hours in one mobile-friendly view.
+Students need a quick way to decide whether to head to the gym. UCLA already publishes BFit and Wooden area counts, but those figures sit inside a facility page and can be difficult to interpret at a glance. BFit Pulse puts the latest reported crowd levels, their update times, and each gym's opening hours in one mobile-friendly view.
 
 Project by **Adhit Natla**, developed with AI assistance. Independent student project; not affiliated with or endorsed by UCLA, Connect2, NOM, or OpenAI.
 
 ## What it does
 
-- Reads the same public Connect2 feed linked by UCLA Recreation; no invented attendance values.
-- Shows counts and capacity percentages for five BFit workout areas, with plain-language labels.
+- Reads the same public Connect2 feed linked by UCLA Recreation, with separate BFit and Wooden tabs.
+- Shows counts and capacity percentages for five BFit workout areas and eight Wooden areas, with plain-language labels.
 - Checks for count updates every 15 seconds while the open-gym view is visible, with a shared 15-second server cache.
-- Shows Pacific-time opening hours, early closings, and confirmed holiday closures.
+- Applies separate Pacific-time opening hours, finals schedules, reduced break hours, and confirmed closures.
+- Uses UCLA’s Collins Court renovation notice to hide its conflicting count and exclude it from totals.
+- Offers an optional, clearly labeled example preview to see the design with numbers.
 - Hides old attendance numbers when closed and waits for a fresh count after reopening.
 - Labels stale data, source failures, and unconfirmed hours explicitly.
 - Keeps optional signed-in community observations separate from official source counts.
@@ -25,18 +27,24 @@ Project by **Adhit Natla**, developed with AI assistance. Independent student pr
 
 ## Preview
 
-Screenshots show the prototype at the time they were captured; attendance values are historical examples from the real feed.
+The current mobile design below is in **Example preview · Not live** mode. The sample numbers illustrate the interface; the real dashboard follows UCLA’s counts and opening hours.
 
-![BFit Pulse attendance dashboard](docs/screenshots/counts.jpg)
+![BFit Pulse example-count design](docs/screenshots/counts-nom-example.jpg)
 
 <details>
-<summary>Closed-hours display and native Mac app</summary>
+<summary>Earlier closed-hours display and native Mac app</summary>
 
 ![BFit Pulse closed for Veterans Day](docs/screenshots/closed-hours.jpg)
 
 ![BFit Pulse running as a Mac app](docs/screenshots/mac-app.jpg)
 
 </details>
+
+## Current schedules and design
+
+Reviewed December 13, 2026: BFit is closed December 14–January 3. Wooden is open 9 AM–5 PM December 14–22 and January 2–3, and closed December 23–January 1. These are Pacific times. Winter weekly opening times after January 3 remain unconfirmed; the app does not extend fall hours into an unpublished season. The live parser picks up supported changes on each facility’s official page.
+
+The NOM-inspired interface uses a blue header, compact white area rows, clear people/capacity labels, occupancy percentages, and bottom navigation. BFit and Wooden each have their own visit information and source links. The Mac app loads this same hosted interface and picks up website changes when reloaded.
 
 ## Technology
 
@@ -109,12 +117,12 @@ node node_modules/typescript/bin/tsc --noEmit
 npm run build
 ```
 
-The initial test suite contains 28 tests covering feed validation, Pacific timestamps, freshness, network recovery, operating hours, midnight boundaries, holidays, conflicting source dates, and suppression of old attendance. GitHub Actions runs the web checks and builds the universal Mac app on pushes and pull requests.
+The test suite contains 38 tests covering feed validation, Pacific timestamps, freshness, network recovery, operating hours, midnight boundaries, holidays, conflicting source dates, facility separation, New Year break boundaries, construction notices, and suppression of old attendance. GitHub Actions runs the web checks and builds the universal Mac app on pushes and pull requests.
 
 ## Data sources and limits
 
-- **Counts:** the public Connect2 widget linked on [UCLA's BFit page](https://recreation.ucla.edu/facilities/bfit). Refreshing this app cannot make UCLA staff update the underlying counts faster.
-- **Hours:** the same official BFit page, with server caching and a reviewed Fall 2026 fallback. Ambiguous dates and periods beyond the reviewed schedule require confirmation.
+- **Counts:** the public Connect2 widgets linked on [UCLA's BFit page](https://recreation.ucla.edu/facilities/bfit) and [Wooden page](https://recreation.ucla.edu/facilities/jwc). Refreshing this app cannot make UCLA staff update the underlying counts faster.
+- **Hours:** each facility’s official page, with separate server caches and reviewed December 2026 finals/winter-break fallbacks. Ambiguous dates and periods beyond the reviewed schedule require confirmation.
 - **Meaning:** totals sum reported zone counts; they are not a deduplicated building headcount or an official safety limit.
 - **Privacy:** optional observations do not publish names or collect GPS traces. Databases, private credentials, caches, and local environment files are excluded from this repository.
 

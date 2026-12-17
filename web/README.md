@@ -1,18 +1,18 @@
 # BFit Pulse
 
-A dedicated, mobile-friendly site for the public BFit counts linked by UCLA Recreation, with an optional community observation form. Independent student project; not affiliated with UCLA, NOM, or Connect2.
+A dedicated, mobile-friendly site for the public BFit and John Wooden Center counts linked by UCLA Recreation, with an optional community observation form. Independent student project; not affiliated with UCLA, NOM, or Connect2.
 
 Public site: https://bfit-pulse.atomicmacaron2.chatgpt.site
 
 ## Start here
 
-This is the **website source** inside the bfit-pulse repository. Open the repository root in VS Code, Cursor, or another editor. Run website commands from this `web/` folder; the deployed app runs on Sites / Cloudflare.
+This folder is your **editable project**. Open it in VS Code (File → Open Folder), Cursor, or another editor. The code is on your Mac; the deployed app runs on Sites / Cloudflare.
 
-After installing dependencies and initializing this clone’s local database, double-click **Start-BFit.command**, then open the Local URL printed in Terminal (normally http://localhost:5173). Keep Terminal open while editing. React and CSS changes refresh automatically. Stop the server with Control-C. If macOS does not open the launcher, run `zsh Start-BFit.command` from Terminal in this folder.
+On this Mac, double-click **Start-BFit.command**, then open the Local URL printed in Terminal (normally http://localhost:5173). Keep Terminal open while editing. React and CSS changes refresh automatically. Stop the server with Control-C. If macOS does not open the launcher, run `zsh Start-BFit.command` from Terminal in this folder.
 
 On another computer, install **Node.js 24 LTS** (includes npm), run `npm ci`, complete the local database setup below, then run `npm run dev`.
 
-To request changes, say **“Edit the bfit-pulse repository’s web folder: [your change]”** and point your editor or Codex chat at this repository.
+To request changes, say **“Edit BFit Pulse in bfit-pulse/web: [your change]”**. This chat knows the folder. In a new chat, include the absolute folder path.
 
 ## Where to edit things
 
@@ -22,7 +22,8 @@ To request changes, say **“Edit the bfit-pulse repository’s web folder: [you
 | `app/ucla-counts.tsx` | Count display, 15-second auto-refresh, source links, freshness warnings |
 | `app/globals.css` | Colors, fonts, spacing, mobile and desktop layout |
 | `lib/bfit-hours.ts` | Published hours parser, Pacific-time opening/closing rules, and attendance visibility |
-| `data/bfit-hours-fall-2026.json` | Researched fallback, date limits, and source citations |
+| `data/winter-break-2026.json` | Current reviewed finals/break fallback and source citations |
+| `lib/facilities.ts` | BFit/Wooden source pages, facility IDs, area names, filters |
 | `app/api/hours/route.ts` | Fetches and caches UCLA’s published hours |
 | `app/bfit-hours-panel.tsx` | Open/Closed status, next opening, regular and holiday hours |
 | `lib/ucla-counts.ts` | Public source URLs, BFit filtering, capacity math, timestamp interpretation |
@@ -55,13 +56,13 @@ No AI API or paid mapping API is required at runtime. Account-specific hosting l
 
 The default page is dedicated to real source counts. It displays the five BFit zones currently supplied by UCLA’s public widget: Cardio Zones 1&2, Flexibility Zones, Free Weight & Squat Zones, Cable/Synergy Zones, and Selectorized Zone. Cards use familiar names such as Stretching and Weight machines. Original UCLA area names are preserved in the data and listed under “What do count and capacity mean?” on the dashboard.
 
-The app shows each reported count, listed zone capacity, percentage, and source update time. Open-zone counts and capacities are summed for the top summary. Those sums are **not a deduplicated turnstile total or a verified building occupancy/safety limit**. Closed zones are labeled and excluded from that summary. No forecast, sample data, or community estimate is presented as source data.
+The app shows each reported count, listed zone capacity, percentage, and source update time. Open-zone counts and capacities are summed for the top summary. Those sums are **not a deduplicated turnstile total or a verified building occupancy/safety limit**. Closed zones are labeled and excluded from that summary. No forecast or community estimate is presented as source data. “See an example with counts” enables a clearly labeled, optional example preview; exit it to return to real counts.
 
 An optional collapsed section lets users read or share community observations. These never modify the UCLA-linked counts. New observations require sign-in, an on-site confirmation, and a server-enforced one-minute cooldown. On-site presence and UCLA affiliation are not independently verified.
 
 ## Exactly where the counts come from
 
-UCLA’s [BFit page](https://recreation.ucla.edu/facilities/bfit) links to the public [Connect2 count widget](https://www.connect2mycloud.com/Widgets/Data/locationCount?facility=803&key=73829a91-48cb-4b7b-bd0b-8cf4134c04cd&type=bar). Its public JavaScript reads `GetCountsByAccount` at `goboardapi.azurewebsites.net`. BFit Pulse uses that same endpoint server-side and returns only **FacilityId 803** (BFit).
+UCLA’s [BFit page](https://recreation.ucla.edu/facilities/bfit) links to the public [Connect2 count widget](https://www.connect2mycloud.com/Widgets/Data/locationCount?facility=803&key=73829a91-48cb-4b7b-bd0b-8cf4134c04cd&type=bar). Its public JavaScript reads `GetCountsByAccount` at `goboardapi.azurewebsites.net`. BFit Pulse uses that same endpoint server-side and returns only the selected facility: **803** (BFit) or **802** (Wooden).
 
 The widget key in the URL is intentionally public and browser-visible, not a private credential. No private provider account or credentials are used. This public endpoint has no contracted stability guarantee; coordinate with UCLA/Connect2 before an official campus launch.
 
@@ -82,7 +83,7 @@ The provider currently returns timestamps without a time zone. The app interpret
 
 ## Local database setup
 
-Local preview and the hosted site have separate databases. This fresh clone needs its own local database. Build once and apply both migrations in order. Do not replay already-applied migrations.
+Local preview and the hosted site have separate databases. Apply the migrations once in each new checkout. On a fresh clone, build once and apply both in order. Do not replay already-applied migrations.
 
 ```sh
 npm run build
@@ -116,15 +117,25 @@ The source cache stores only the latest normalized BFit snapshot, not raw all-fa
 
 The dashboard gives opening hours priority over attendance. It shows **Closed** before opening, after closing, and on confirmed special closure dates, even if old provider rows still claim Open. Attendance numbers are hidden while closed; the app does not invent a zero. After reopening, counts from before the current opening period are withheld until the source posts an updated report. Fresh source reports marking every area closed also suppress attendance.
 
-`/api/hours` reads the Hours section of UCLA’s BFit page, caches its parsed schedule in the existing D1 snapshot table for 15 minutes, and falls back to the last verified schedule if retrieval/parsing fails. The browser checks hours every five minutes and on focus, with an independent clock updating the opening/closing display each second. These are separate from the count feed’s 15-second checks. Count polling pauses during known closures. Campus time is `America/Los_Angeles`; opening boundaries are inclusive and closing boundaries exclusive. 12 AM means the end of the prior opening day. Published closings after midnight can carry into the next day; an explicit all-day closure wins over a carryover.
+`/api/hours?facility=bfit` or `?facility=wooden` reads the Hours section of the selected gym’s UCLA page, caches its parsed schedule in the existing D1 snapshot table for 15 minutes, and falls back to the last verified schedule if retrieval/parsing fails. The browser checks hours every five minutes and on focus, with an independent clock updating the opening/closing display each second. These are separate from the count feed’s 15-second checks. Count polling pauses during known closures. Campus time is `America/Los_Angeles`; opening boundaries are inclusive and closing boundaries exclusive. 12 AM means the end of the prior opening day. Published closings after midnight can carry into the next day; an explicit all-day closure wins over a carryover.
 
-Researched November 11, 2026 from https://recreation.ucla.edu/facilities/bfit:
+The current reviewed December finals/break schedules are documented below. The November fall schedule and its date-conflict handling are retained as historical regression fixtures, not current opening hours. New seasons or unsupported formats require review; old weekly times are never extended past their verified date limits or repeated annually.
 
-- Monday–Thursday 6 AM–midnight; Friday 6 AM–9 PM; Saturday 9 AM–6 PM; Sunday 9 AM–9 PM.
-- Nov 10: 6 AM–9 PM. Nov 11: closed. Nov 25: 6 AM–3 PM. Nov 26–28: closed.
-- UCLA also posts October 3–6 special hours; those are retained as dated source entries.
-- The source says **Sunday 11/28: 3 PM–9 PM**, while November 28, 2026 is Saturday and is explicitly in the closure range. We preserve the confirmed Saturday closure and mark the nearby Sunday (Nov 29) as requiring confirmation. We do not silently move the 3 PM opening to Nov 29. If UCLA corrects the date, the parser accepts the corrected hours.
+## NOM-inspired interface (December 2026)
 
-Regular Fall 2026 hours are conservatively limited to the reviewed fall term, ending Dec 11, 2026 per https://registrar.ucla.edu/calendars/annual-academic-calendar. This does not assert a gym closure on Dec 12: it returns **Hours need confirmation** beyond the review window unless a dated special entry covers the day. The gym page has not published its December/winter-break schedule at the time of research; Recreation says December facility hours are updated when finalized (https://recreation.ucla.edu/member-services). General university holidays and other gyms’ schedules are never assumed to be BFit closure dates.
+The interface uses the compact list structure seen in NOM's public App Store screenshots: a bright blue header, light gray background, white workout-area rows, right-aligned occupancy percentages, and a bottom tab bar. BFit retains its own name, icons, and copy; no NOM images or logos are used in the product. Strength and cardio/stretch filters narrow the list, and each row expands to show source timestamps and capacity context. Green (<50%), amber (50–79%), and red (80%+) are display bands, not provider wait-time predictions. Unknown hours, closures, and old counts still suppress attendance numbers. The Mac wrapper loads this same interface from the hosted URL; reload it with Command-R to see website updates.
 
-The parser is deliberately restricted to the reviewed Fall 2026 schedule. A new season/year or unsupported format requires review, not automatic reuse of old weekly hours or annual repetition of old holiday dates. Last verified hours remain linked and attributed; future unconfirmed times hide attendance rather than implying the gym is open. Tests cover regular days, midnight, early mornings, weekends, holiday overrides, overnight special hours, date conflicts/corrections, Pacific time, unreviewed periods, and suppression of pre-opening attendance.
+## BFit and Wooden schedules (reviewed December 13, 2026)
+
+The gym tabs use separate count caches, hours caches, source links, zone lists, and Pacific-time availability. BFit community observations remain BFit-only.
+
+- BFit: finals December 7–13; Monday–Wednesday 6 AM–11 PM, Thursday 6 AM–8 PM, Friday 6 AM–3 PM, weekend closed. Closed December 14–January 3. UCLA says winter hours begin January 4 but has not posted the time.
+- Wooden: finals December 7–13; Monday–Thursday 5:15 AM–11 PM, Friday 5:15 AM–8 PM, weekend 9 AM–5 PM. Break December 14–22 and January 2–3: 9 AM–5 PM; December 23–January 1 closed. Winter weekly times after January 3 are unconfirmed.
+- Wooden’s Collins Court construction notice takes priority over its contradictory provider flag and excludes Collins from totals. The original API snapshot is preserved.
+- Source: https://recreation.ucla.edu/facilities/bfit and https://recreation.ucla.edu/facilities/jwc. The undated BFit Finals Week is anchored to December 7–13 using the 2026–27 exam calendar: https://registrar.ucla.edu/calendars/annual-academic-calendar.
+- `data/winter-break-2026.json` is the bounded fallback. `lib/facilities.ts` holds gym IDs/areas, and `lib/bfit-hours.ts` parses supported official schedule formats. Unrecognized future formats require review and do not extend old weekly hours beyond their date limits.
+- Hours are checked by active clients every five minutes with a shared 15-minute server cache. Normal schedule edits can take roughly 20 minutes plus network delay to appear. Known opening/closing boundaries update each second without waiting for polling. Counts are polled every 15 seconds only while the selected facility is scheduled open.
+- Schedule closures and unknown hours suppress attendance. Reopening waits for counts timestamped during the new opening period. January 4 is never treated as automatically open without published times.
+- Example mode does not post observations, change the provider, or replace the live snapshot. It resets when changing gyms. It remains visibly labeled and leaves real opening hours visible.
+
+Verify: `node --experimental-strip-types --test tests/*.test.mjs` and `npx tsc --noEmit`.

@@ -1,16 +1,15 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Activity, ArrowUpRight, ChevronDown, Clock3, ExternalLink, Info, RotateCcw, Users } from 'lucide-react';
-import { CAMPUS_TIME_ZONE, UCLA_PAGE_URL, UCLA_WIDGET_URL, countsAreStale, type OfficialResponse, type OfficialZone } from '../lib/ucla-counts';
+import { Activity, Cable, ChevronDown, ChevronRight, Clock3, Dumbbell, ExternalLink, HeartPulse, Info, PersonStanding, RotateCcw, Weight } from 'lucide-react';
+import { CAMPUS_TIME_ZONE, applyAreaClosures, countsAreStale, type OfficialResponse, type OfficialSnapshot, type OfficialZone } from '../lib/ucla-counts';
 import { fetchJsonWithTimeout, RequestTimeoutError } from '../lib/network';
 import { useBfitHours } from './use-bfit-hours';
 import BfitHoursPanel from './bfit-hours-panel';
 import {attendanceDisplayMode} from '../lib/bfit-hours';
+import {FACILITIES,facilityWidget,type FacilityKey} from '../lib/facilities';
 
 const sourceTime = (value: number | null) => value===null ? 'Update time unavailable' : new Intl.DateTimeFormat('en-US',{timeZone:CAMPUS_TIME_ZONE,month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'}).format(value);
-const areaNames: Record<number,string> = {4006:'Cardio',4008:'Stretching',4009:'Free weights & squat racks',4010:'Cable & Synergy machines',4011:'Weight machines'};
-const areaName = (zone:OfficialZone) => areaNames[zone.id] || zone.name;
 function age(value:number|null,now:number){
   if(value===null)return '';
   const minutes=Math.floor((now-value)/60_000);
@@ -21,8 +20,12 @@ function age(value:number|null,now:number){
   if(hours<24)return `${hours} ${hours===1?'hour':'hours'}${remaining?` ${remaining} min`:''} ago`;
   const days=Math.floor(hours/24);return `${days} ${days===1?'day':'days'} ago`;
 }
-export default function UclaCounts() {
-  const hours=useBfitHours();
+export default function UclaCounts({facility='bfit'}:{facility?:FacilityKey}) {
+  const config=FACILITIES[facility];
+  const areaNames:Record<number,string>=config.areas;
+  const hours=useBfitHours(facility);
+  const [example,setExample]=useState(false);
+  const [filter,setFilter]=useState('all');
   const [data,setData] = useState<OfficialResponse>({snapshot:null,cached:false});
   const [loading,setLoading] = useState(true);
   const [now,setNow] = useState(Date.now());
@@ -32,7 +35,7 @@ export default function UclaCounts() {
     inFlight.current=true;
     setLoading(true);
     try {
-      const response = await fetchJsonWithTimeout<OfficialResponse>('/api/ucla-counts',{cache:'no-store'});
+      const response = await fetchJsonWithTimeout<OfficialResponse>('/api/ucla-counts?facility='+facility,{cache:'no-store'});
       const result = response.data;
       if(!result || !Object.prototype.hasOwnProperty.call(result,'snapshot'))throw new Error('The count service returned an unexpected response. Please try again.');
       if (!response.ok && !result.snapshot) throw new Error(result.error || 'Counts are temporarily unavailable.');
@@ -50,37 +53,45 @@ export default function UclaCounts() {
     window.addEventListener('focus',checkVisible);
     return ()=>{clearInterval(timer);document.removeEventListener('visibilitychange',checkVisible);window.removeEventListener('focus',checkVisible);};
   },[hours.availability?.status,hours.availability?.openedAt]);
-  const snapshot=data.snapshot;
+  const liveSnapshot=applyAreaClosures(data.snapshot,hours.schedule.areaClosures);
+  const exampleCounts=facility==='bfit'?[21,13,27,22,18]:[0,11,18,9,43,26,22,41];
+  const exampleZones=Object.entries(areaNames).map(([id,name],index)=>{const capacity=(facility==='bfit'?[100,30,80,50,50]:[1808,50,60,20,65,40,45,50])[index],count=exampleCounts[index];return {id:Number(id),name,count,capacity,percent:Math.round(count/capacity*100),isClosed:!!hours.schedule.areaClosures?.[Number(id)],sourceTimestamp:'',updatedAt:null,closureNote:hours.schedule.areaClosures?.[Number(id)]};});
+  const openExamples=exampleZones.filter(z=>!z.isClosed);
+  const exampleTotal=openExamples.reduce((n,z)=>n+z.count,0),exampleCapacity=openExamples.reduce((n,z)=>n+z.capacity,0);
+  const snapshot:OfficialSnapshot|null=example?{zones:exampleZones,reportedCount:exampleTotal,capacity:exampleCapacity,percent:Math.round(exampleTotal/exampleCapacity*100),fetchedAt:0,oldestUpdatedAt:null,allClosed:false,assumedTimeZone:CAMPUS_TIME_ZONE}:liveSnapshot;
   const stale=snapshot?countsAreStale(snapshot,now):false;
   const openAreas=snapshot?.zones.filter(zone=>!zone.isClosed).length??0;
   const availability=hours.availability;
-  const mode=attendanceDisplayMode(availability,snapshot,hours.now);
+  const mode=example?'counts':attendanceDisplayMode(availability,snapshot,hours.now);
   const beforeOpening=mode==='awaiting-count';
   const liveClosed=mode==='feed-closed';
   const showNumbers=mode==='counts';
   const closed=mode==='closed'||liveClosed;
-  return <section className="official-panel clear-counts" aria-labelledby="official-title">
-    <div className="official-heading"><div><p className="eyebrow">COUNTS SHARED ON UCLA’S BFIT WEBSITE</p><h2 id="official-title">How busy is BFit?</h2><p className="counts-intro">{closed?(liveClosed?"UCLA’s live feed marks BFit as closed.":"Closed according to UCLA’s published schedule."):"Opening hours first. Fresh attendance counts when BFit is open."}</p></div><span className={`official-source-badge ${stale||data.cached?'older':''}`}><span className="tiny-dot"/>{closed?'CLOSED':availability?.status==='unknown'?'CONFIRM HOURS':!availability?'CHECKING HOURS':snapshot?(data.cached?'LAST SAVED COUNTS':stale?'OLDER COUNT':'UCLA COUNT DATA'):'CHECKING COUNTS'}</span></div>
-    <BfitHoursPanel schedule={hours.schedule} availability={availability} warning={hours.warning} liveClosed={liveClosed}/>
-    {availability?.status==='open'&&beforeOpening&&<div className="waiting-for-count" role="status"><Clock3 size={24}/><h3>Open — waiting for a new attendance count</h3><p>The saved report is from before this opening period. We’ll show attendance once UCLA updates its counts for this opening period.</p></div>}
-    {showNumbers&&(!snapshot ? <div className="official-empty" role="status"><Activity size={26}/><h3>{loading?'Getting the latest BFit counts…':'Counts are temporarily unavailable'}</h3><p>{loading?'Checking the same counts shown on UCLA’s website.':data.error}</p>{!loading&&<p>We’ll retry automatically. You can also check UCLA’s original counts below.</p>}</div> : <>
-      <div className="attendance-summary">
-        <div className="attendance-total"><p className="summary-label">TOTAL PEOPLE COUNTED</p><div className="people-total"><strong>{snapshot.allClosed?'—':snapshot.reportedCount}</strong><span>{snapshot.allClosed?'areas marked closed':'people'}</span></div><p className="attendance-areas">{snapshot.allClosed?'UCLA marks every workout area as closed.':`Across ${openAreas} open workout ${openAreas===1?'area':'areas'}`}</p><p className="attendance-explanation">{snapshot.allClosed?'Check UCLA’s page for opening hours.':'This adds up the latest count from each open area below.'}</p></div>
-        <div className="attendance-capacity"><p className="summary-label">HOW FULL ARE THESE AREAS?</p><div className="capacity-percent"><strong>{snapshot.percent===null?'—':`${snapshot.percent}%`}</strong><span>{snapshot.allClosed?'all areas closed':'of capacity in use'}</span></div>{!snapshot.allClosed&&<><div className="overall-capacity-meter" role="img" aria-label={`${snapshot.reportedCount} people counted out of a total listed capacity of ${snapshot.capacity}`}><span style={{width:`${Math.min(100,snapshot.percent??0)}%`}}/></div><p><b>{snapshot.reportedCount} people counted</b> out of a total listed capacity of <b>{snapshot.capacity}</b>.</p></>}</div>
-      </div>
-      <div className="area-breakdown-heading"><h3>People in each area</h3><p>Each card shows the latest count UCLA has shared.</p></div>
-      <div className="official-zones">{snapshot.zones.map(zone=><article className={`official-zone ${zone.isClosed?'is-closed':''}`} key={zone.id}>
-        <div className="zone-name"><span className="zone-glyph"><Users size={18}/></span><h3 title={zone.name}>{areaName(zone)}</h3></div>
-        <div className="clear-zone-count"><strong>{zone.isClosed?'Closed':zone.count}</strong>{!zone.isClosed&&<span>{zone.count===1?'person counted':'people counted'}</span>}</div>
-        <p className="clear-zone-capacity">{zone.isClosed?'Marked closed by UCLA':<>Listed capacity: <b>{zone.capacity} people</b></>}</p>
-        <div className="zone-meter" role="img" aria-label={zone.isClosed?'Area marked closed':`${zone.count} people counted out of ${zone.capacity}, ${zone.percent}% of capacity in use`}><span style={{width:`${zone.isClosed?0:Math.min(100,zone.percent)}%`}}/></div>
-        <p className="zone-use">{zone.isClosed?'Excluded from the total above':<><b>{zone.percent}%</b> of capacity in use</>}</p>
-        <div className="zone-updated"><span>UCLA last updated</span><time dateTime={zone.sourceTimestamp}>{sourceTime(zone.updatedAt)}</time></div>
-      </article>)}</div>
-      {(stale||data.cached)&&<div className="official-warning" role="status"><Info size={17}/><p>{data.cached?'We couldn’t get a new update. These are the last counts we saved; check their times before relying on them.':'Some counts are over an hour old, or their update time is unclear. The gym may be busier or quieter now.'}</p></div>}
-      <div className="clear-refresh-info"><div><Clock3 size={17}/><div><span>How recent are the counts?</span><b>Oldest area update: {sourceTime(snapshot.oldestUpdatedAt)}</b>{snapshot.oldestUpdatedAt!==null&&<small>{age(snapshot.oldestUpdatedAt,now)} · each area’s time is shown above</small>}</div></div><div><RotateCcw size={16}/><div><span>Our site checks every 15 seconds</span><b>Last checked: {new Intl.DateTimeFormat('en-US',{timeZone:CAMPUS_TIME_ZONE,hour:'numeric',minute:'2-digit',second:'2-digit',timeZoneName:'short'}).format(now)}</b><small>A check only changes the numbers if UCLA has shared new counts.</small></div></div></div>
-    </>)}
-    <div className="official-links"><a href={UCLA_WIDGET_URL} target="_blank" rel="noreferrer">See the original UCLA-linked counts <ArrowUpRight size={15}/></a><a href={UCLA_PAGE_URL} target="_blank" rel="noreferrer">UCLA BFit page <ExternalLink size={13}/></a><button onClick={()=>{hours.refresh();if(availability?.status==='open')refresh();}} disabled={availability?.status==='open'?loading:hours.loading} aria-label="Refresh UCLA counts"><RotateCcw size={14}/>{(availability?.status==='open'?loading:hours.loading)?'Checking…':'Check again'}</button></div>
-    {showNumbers&&snapshot&&<details className="count-explanation"><summary>What do “count” and “capacity” mean?<ChevronDown size={15}/></summary><div><p><b>Count</b> is the number of people UCLA’s feed reports for an area. <b>Capacity</b> is the maximum listed for that area in the same feed. For example, 21 people in an area with a listed capacity of 100 means 21% of capacity is in use.</p><p>The total adds the latest counts from all open areas. Areas may be counted at different times, so this is a recent attendance snapshot. It does not tell you how many machines or benches are available. Listed capacities are not a verified building safety limit.</p><p>Data comes from the Connect2 widget linked on UCLA Recreation’s BFit page. Times are shown in Pacific time; the feed does not specify its time zone, so we interpret it as campus time.</p><p className="original-area-names"><b>Names used by UCLA:</b> {snapshot.zones.map(zone=>`${areaName(zone)} (${zone.name})`).join(' · ')}</p></div></details>}
+  const ids=(showNumbers&&snapshot?snapshot.zones.map(z=>z.id):Object.keys(areaNames).map(Number)).filter(id=>filter==='all'||(filter==='cardio'?(config.cardioIds as readonly number[]).includes(id):(config.strengthIds as readonly number[]).includes(id)));
+  const groups=showNumbers&&snapshot?[{label:'Open areas',ids:ids.filter(id=>!snapshot.zones.find(z=>z.id===id)?.isClosed)},{label:'Closed areas',ids:ids.filter(id=>snapshot.zones.find(z=>z.id===id)?.isClosed)}]:[{label:availability?.status==='open'&&!liveClosed?'Open now':'Workout areas',ids}];
+  return <section className="official-panel" aria-labelledby="official-title">
+    <div className="section-heading"><div><h2 id="official-title">At a glance</h2><p>UCLA-linked counts & opening hours</p></div><button className="refresh-button" onClick={()=>{hours.refresh();if(availability?.status==='open')refresh();}} disabled={availability?.status==='open'?loading:hours.loading} aria-label="Refresh UCLA counts"><RotateCcw size={18} className={(availability?.status==='open'?loading:hours.loading)?'spinning':''}/><span>{(availability?.status==='open'?loading:hours.loading)?'Checking':'Refresh'}</span></button></div>
+    <BfitHoursPanel schedule={hours.schedule} availability={availability} warning={hours.warning} liveClosed={liveClosed} name={config.name}/>
+    <div className="example-toggle"><button className="text-action" onClick={()=>setExample(!example)}>{example?'Exit example preview':'See an example with counts'}</button></div>
+    {example&&<div className="example-banner" role="status"><Info size={22}/><div><b>Example preview · Not live</b><p>These made-up numbers show how the design looks with attendance. Today’s real hours above still apply.</p></div><button onClick={()=>setExample(false)} aria-label="Close example preview">Close</button></div>}
+    {!example&&hours.schedule.areaClosures&&<div className="inline-notice"><Info size={19}/><p><b>Collins Court is closed for renovations.</b> UCLA’s facility notice takes priority over the count feed. Its count is excluded from totals.</p></div>}
+    {showNumbers&&snapshot&&<div className="nom-overview"><div><span>{example?'Example people count':'People counted'}</span><strong>{snapshot.reportedCount}<small>people</small></strong><p>Across {openAreas} open workout areas</p></div><div><span>Capacity in use</span><strong className={snapshot.percent!==null&&snapshot.percent>=80?'tone-busy':snapshot.percent!==null&&snapshot.percent>=50?'tone-medium':'tone-quiet'}>{snapshot.percent===null?'—':snapshot.percent+'%'}<small>occupied</small></strong><p>{snapshot.capacity} total listed capacity</p></div><p className="nom-overview-note">A sum of area reports, not a unique building headcount.</p></div>}
+    {beforeOpening&&<div className="inline-notice" role="status"><Clock3 size={19}/><p><b>Open — waiting for a new count.</b> The saved report predates this opening period. Attendance will appear when UCLA posts a fresh update.</p></div>}
+    {showNumbers&&!snapshot&&<div className="inline-notice" role="status"><Activity size={19}/><p><b>{loading?'Getting the latest counts…':'Counts are temporarily unavailable.'}</b> {loading?'Checking UCLA’s public count feed.':data.error||'We’ll retry automatically.'}</p></div>}
+    {showNumbers&&snapshot&&!example&&(stale||data.cached)&&<div className="inline-notice warning" role="status"><Info size={19}/><p><b>{data.cached?'Showing the last saved counts.':'These counts may be out of date.'}</b> {data.cached?'The source could not be refreshed.':'Some source times are over an hour old or unclear.'} Check the update times before relying on these numbers.</p></div>}
+    <div className="area-toolbar"><h2>{example?'Example workout areas':'Explore the gym'}</h2><div className="area-filters" aria-label="Filter workout areas">{[{key:'all',label:'All areas'},{key:'strength',label:'Strength'},{key:'cardio',label:facility==='wooden'?'Cardio':'Cardio & stretch'}].map(item=><button key={item.key} aria-pressed={filter===item.key} className={filter===item.key?'selected':''} onClick={()=>setFilter(item.key)}>{item.label}</button>)}</div></div>
+    {groups.filter(group=>group.ids.length).map(group=><section className="nom-area-group" key={group.label} aria-label={group.label}><div className="list-heading"><h3>{group.label}</h3><span>{group.ids.length} {group.ids.length===1?'area':'areas'}</span></div><div className="official-zones">{group.ids.map(id=><ZoneRow key={id} id={id} zone={showNumbers?snapshot?.zones.find(z=>z.id===id):undefined} mode={mode} loading={loading} sourceTime={sourceTime} name={areaNames[id]} example={example}/>)}</div></section>)}
+    <div className="nom-freshness"><Clock3 size={16}/><p>{example?'Example numbers only — no live attendance is shown in this preview.':showNumbers&&snapshot?<>Oldest source update: <b>{sourceTime(snapshot.oldestUpdatedAt)}</b>{snapshot.oldestUpdatedAt!==null&&<span> · {age(snapshot.oldestUpdatedAt,now)}</span>}</>:closed?'Past attendance is hidden while the gym is closed.':availability?.status==='unknown'?'Attendance stays hidden until current hours are confirmed.':'Fresh counts appear when UCLA updates the source.'}</p></div>
+    <div className="official-links"><a href={facilityWidget(facility)} target="_blank" rel="noreferrer">Original UCLA-linked counts <ExternalLink size={14}/></a><a href={config.page} target="_blank" rel="noreferrer">UCLA {config.name} page <ExternalLink size={14}/></a></div>
+    <details className="count-explanation"><summary>How to read these numbers <ChevronDown size={17}/></summary><div><p><b>Count</b> means people reported in that area. <b>Capacity in use</b> is that count divided by the area’s listed capacity, not the percentage of equipment occupied. Green, amber, and red distinguish percentages below 50%, 50–79%, and 80% or more; these are display bands, not UCLA wait-time predictions.</p><p>Totals sum open-area reports, which may have different update times. They are not a deduplicated building headcount or a verified safety limit. Counts cannot tell you which machines or benches are free.</p><p>While the selected gym is open and the page is visible, we check every 15 seconds. Source changes normally appear within about 30 seconds plus network delay. Refreshing does not mean UCLA has taken a new count. Campus times are Pacific; the source omits its time zone.</p>{showNumbers&&snapshot&&!example&&<p>Last checked: {sourceTime(now)}. Original UCLA area names: {snapshot.zones.map(z=>z.name).join(' · ')}.</p>}</div></details>
   </section>;
+}
+
+function ZoneRow({id,zone,mode,loading,sourceTime,name,example=false}:{id:number;zone?:OfficialZone;mode:string;loading:boolean;sourceTime:(value:number|null)=>string;name:string;example?:boolean}){
+ const glyphs:Record<number,typeof Dumbbell>={4006:HeartPulse,4008:PersonStanding,4009:Dumbbell,4010:Cable,4011:Weight,3901:HeartPulse,3902:Weight,3903:Dumbbell,3904:Cable,4339:Weight};
+ const Glyph=glyphs[id]||Dumbbell;
+ const isClosed=mode==='closed'||mode==='feed-closed'||zone?.isClosed;
+ const status=isClosed?'Closed':mode==='unknown-hours'?'Check hours':mode==='waiting-hours'?'Checking':mode==='awaiting-count'?'Awaiting count':loading?'Checking':'Unavailable';
+ const tone=zone&&!zone.isClosed?(zone.percent>=80?'busy':zone.percent>=50?'medium':'quiet'):'neutral';
+ return <details className={'nom-zone '+(isClosed?'is-closed':'')}><summary><span className="zone-glyph"><Glyph size={22}/></span><span className="zone-title"><b>{name||zone?.name}</b><small>{zone&&!zone.isClosed?zone.count+' people · capacity '+zone.capacity:isClosed?'Attendance hidden':mode==='unknown-hours'?'Confirm current opening hours':'No fresh count to display'}</small></span><span className={'zone-occupancy tone-'+tone}><b>{zone&&!zone.isClosed?zone.percent+'%':status}</b><small>{zone&&!zone.isClosed?'capacity in use':isClosed?'UCLA hours':'Tap for details'}</small></span><ChevronRight size={18} className="zone-chevron"/></summary><div className="zone-details">{zone&&!zone.isClosed?<><div className="zone-meter" role="img" aria-label={zone.percent+'% of listed capacity in use'}><span className={'fill-'+tone} style={{width:Math.min(100,zone.percent)+'%'}}/></div><p><b>{zone.count} people counted</b> out of a listed capacity of {zone.capacity}.</p>{example?<p>Illustrative numbers, not a UCLA attendance report.</p>:<p>UCLA last updated <time dateTime={zone.sourceTimestamp}>{sourceTime(zone.updatedAt)}</time>.</p>}<p className="zone-original">UCLA area name: {zone.name}</p></>:<p>{isClosed?zone?.closureNote||'This area is marked closed, so past attendance numbers are hidden.':mode==='unknown-hours'?'The current schedule needs confirmation. We hide past counts so they cannot be mistaken for current activity.':'There is no current attendance count to show. Check the source update again shortly.'}</p>}</div></details>;
 }

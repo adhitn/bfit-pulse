@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {RESEARCHED_HOURS,parseBfitHours,bfitAvailability,dayHours,dayHoursText,attendanceDisplayMode} from '../lib/bfit-hours.ts';
+import {RESEARCHED_FALL_HOURS as RESEARCHED_HOURS,parseBfitHours,bfitAvailability,dayHours,dayHoursText,attendanceDisplayMode} from '../lib/bfit-hours.ts';
 const fixture=readFileSync(new URL('./fixtures/bfit-hours-fall-2026.html',import.meta.url),'utf8');
 const at=(date,time,offset='-08:00')=>Date.parse(`${date}T${time}${offset}`);
 const state=(date,time,schedule=RESEARCHED_HOURS,offset='-08:00')=>bfitAvailability(schedule,at(date,time,offset));

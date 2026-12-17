@@ -3,7 +3,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "BFit Pulse — Know before you go",
-  description: "A student-built crowd reporting pilot for Bruin Fitness Center. Find your moment to move.",
+  description: "UCLA-linked BFit and Wooden workout-area counts and opening hours, in one easy place. An independent student project.",
   icons: {
     icon: "/favicon.svg",
     shortcut: "/favicon.svg",
